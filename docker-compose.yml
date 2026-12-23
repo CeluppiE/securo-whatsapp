@@ -1,0 +1,40 @@
+# Sobe o assistente + um WAHA só dele (chip/sessão próprios), na rede do Securo.
+# Não altera nenhum container do Securo nem do Studio.
+#
+#   docker compose up -d --build
+services:
+  assistente:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/assistente.db
+      WAHA_URL: http://waha-assistente:3000
+    volumes:
+      - assistente-data:/data
+    depends_on: [waha-assistente]
+    networks: [securo]   # fala com o mcp-server do Securo e com o WAHA; sem porta publicada
+
+  waha-assistente:
+    image: devlikeapro/waha:noweb-2026.11.1   # amd64; em ARM use noweb-arm-2026.11.1
+    restart: unless-stopped
+    environment:
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WHATSAPP_START_SESSION: ${WAHA_SESSION:-assistente}
+      WAHA_API_KEY: sha512:${WAHA_API_KEY_SHA512}
+      WAHA_DASHBOARD_ENABLED: "false"
+      WHATSAPP_HOOK_URL: http://assistente:8080/webhook
+      WHATSAPP_HOOK_EVENTS: message
+      WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_SECRET}
+    volumes:
+      - waha-sessions:/app/.sessions
+    networks: [securo]   # sem porta publicada: ninguém de fora alcança
+
+networks:
+  securo:
+    external: true
+    name: securo_default
+
+volumes:
+  assistente-data:
+  waha-sessions:
