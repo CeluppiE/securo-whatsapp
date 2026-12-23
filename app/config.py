@@ -38,7 +38,7 @@ def load() -> Settings:
         waha_session=os.environ.get("WAHA_SESSION", "default"),
         webhook_hmac_secret=os.environ.get("WAHA_WEBHOOK_HMAC_SECRET", ""),
         anthropic_api_key=_req("ANTHROPIC_API_KEY"),
-        model=os.environ.get("ASSISTANT_MODEL", "claude-sonnet-5-5"),
+        model=os.environ.get("ASSISTANT_MODEL", "claude-haiku-5-5"),
         encryption_key=_req("ENCRYPTION_KEY"),
         db_path=os.environ.get("DB_PATH", "/data/assistente.db"),
         timezone=os.environ.get("TIMEZONE", "America/Sao_Paulo"),
