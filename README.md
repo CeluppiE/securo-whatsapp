@@ -17,11 +17,19 @@ WhatsApp ─ WAHA ─► este serviço ─► Securo (MCP, rede interna)
   depois da resposta afirmativa. Prévia esquece em 10 min ou com qualquer outra mensagem.
 - Só um conjunto pequeno de ferramentas do Securo chega ao modelo (`ALLOWED_TOOLS` em `app/assistant.py`).
 
-## Subir
-1. `cp .env.example .env` e preencher (chave do modelo, WAHA, `ENCRYPTION_KEY`).
-2. No WAHA, webhook para `http://assistente-whatsapp:8080/webhook` com o evento `message`
-   (e o mesmo segredo HMAC de `WAHA_WEBHOOK_HMAC_SECRET`).
-3. Somar `docker-compose.example.yml` ao compose do Securo e subir.
+## Subir na VPS (junto do Securo, sem mexer nele)
+```bash
+cd /root && git clone https://github.com/CeluppiE/securo-whatsapp && cd securo-whatsapp
+./scripts/preparar-env.sh        # gera todas as chaves; falta só ANTHROPIC_API_KEY
+nano .env                         # preencha ANTHROPIC_API_KEY
+docker compose up -d --build      # sobe o assistente + um WAHA só dele, na rede securo_default
+docker compose exec assistente python -m app.cli status
+docker compose exec assistente python -m app.cli parear 5545999999999   # número do CHIP; devolve um código
+```
+No celular do chip: WhatsApp › Aparelhos conectados › Conectar um aparelho › **Conectar com número de
+telefone** e digite o código. Depois, do número de quem vai usar: `/conectar SEU_TOKEN`.
+
+Atualizar: `git pull && docker compose up -d --build`. O Securo não é tocado em nenhum momento.
 
 ## Desenvolver
 ```bash
