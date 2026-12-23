@@ -28,6 +28,8 @@ class Settings:
     encryption_key: str
     db_path: str
     timezone: str
+    groq_api_key: str = ""
+    groq_stt_model: str = "whisper-large-v3-turbo"
 
 
 def load() -> Settings:
@@ -42,4 +44,6 @@ def load() -> Settings:
         encryption_key=_req("ENCRYPTION_KEY"),
         db_path=os.environ.get("DB_PATH", "/data/assistente.db"),
         timezone=os.environ.get("TIMEZONE", "America/Sao_Paulo"),
+        groq_api_key=os.environ.get("GROQ_API_KEY", "").strip(),  # opcional: sem ela, áudio fica desligado
+        groq_stt_model=os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo"),
     )

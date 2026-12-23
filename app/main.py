@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -19,19 +20,25 @@ from .assistant import Assistant
 from .llm import AnthropicLLM
 from .securo import SecuroAuthError, SecuroClient, SecuroError
 from .store import Store
-from .waha import Waha, valid_signature
+from .transcricao import GroqTranscriber, Transcriber, TranscriptionError
+from .waha import MediaError, Waha, valid_signature
 
 log = logging.getLogger(__name__)
 
 HELP_UNKNOWN = ("Oi! Para usar o assistente, gere um token de acesso externo no Securo "
                 "(Agentes › Conexões › Acesso MCP externo) e envie aqui:\n/conectar SEU_TOKEN")
 RATE_PER_MINUTE = 20
+MAX_AUDIO_BYTES = 3 * 1024 * 1024   # ~ vários minutos de áudio de WhatsApp; o custo do Whisper é irrisório
+MAX_IMAGE_BYTES = 5 * 1024 * 1024   # limite da API de visão
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
 class Service:
     """Lógica do webhook, separada do FastAPI para ser testável."""
 
-    def __init__(self, *, store: Store, assistant: Assistant, waha: Waha, securo_factory, hmac_secret: str):
+    def __init__(self, *, store: Store, assistant: Assistant, waha: Waha, securo_factory, hmac_secret: str,
+                 transcriber: Transcriber | None = None):
+        self.transcriber = transcriber
         self.store = store
         self.assistant = assistant
         self.waha = waha
@@ -74,10 +81,67 @@ class Service:
         if self.store.get_token(chat_id) is None:
             await self.waha.send_text(chat_id, HELP_UNKNOWN)  # sem modelo, sem custo
             return
+        if msg.get("hasMedia"):
+            await self._handle_media(chat_id, msg, body)
+            return
         if not body:
-            await self.waha.send_text(chat_id, "Por enquanto só entendo texto.")
+            await self.waha.send_text(chat_id, "Por enquanto entendo texto, áudio e foto.")
             return
         reply = await self.assistant.handle(chat_id, body)
+        await self.waha.send_text(chat_id, reply)
+
+    async def _handle_media(self, chat_id: str, msg: dict[str, Any], caption: str) -> None:
+        media = msg.get("media") or {}
+        mime = (media.get("mimetype") or "").split(";")[0].strip().lower()
+        if mime.startswith("audio/"):
+            await self._handle_audio(chat_id, media, mime)
+        elif mime in IMAGE_TYPES:
+            await self._handle_image(chat_id, media, mime, caption)
+        else:
+            await self.waha.send_text(chat_id, "Por enquanto entendo texto, áudio e foto.")
+
+    async def _fetch(self, chat_id: str, media: dict[str, Any], limit: int, what: str) -> bytes | None:
+        if not media.get("url") or media.get("error"):
+            await self.waha.send_text(chat_id, f"Não consegui receber {what}. Pode mandar de novo?")
+            return None
+        try:
+            return await self.waha.download_media(media["url"], limit)
+        except MediaError as exc:
+            log.warning("mídia não baixada: %s", exc)
+            too_big = "grande demais" in str(exc)
+            await self.waha.send_text(
+                chat_id,
+                f"{what.capitalize()} é grande demais. Manda um mais curto?" if too_big
+                else f"Não consegui baixar {what}. Pode mandar de novo?",
+            )
+            return None
+
+    async def _handle_audio(self, chat_id: str, media: dict[str, Any], mime: str) -> None:
+        if self.transcriber is None:
+            await self.waha.send_text(chat_id, "Áudio ainda não está ativado por aqui. Pode escrever?")
+            return
+        audio = await self._fetch(chat_id, media, MAX_AUDIO_BYTES, "o áudio")
+        if audio is None:
+            return
+        try:
+            text = await self.transcriber.transcribe(audio, mime)
+        except TranscriptionError as exc:
+            log.warning("transcrição falhou: %s", exc)
+            await self.waha.send_text(chat_id, "Não consegui ouvir esse áudio agora. Pode escrever?")
+            return
+        if not text:
+            await self.waha.send_text(chat_id, "Não entendi nada nesse áudio. Pode repetir ou escrever?")
+            return
+        reply = await self.assistant.handle(chat_id, text, from_audio=True)
+        await self.waha.send_text(chat_id, f"🎙️ Entendi: “{text}”\n\n{reply}")
+
+    async def _handle_image(self, chat_id: str, media: dict[str, Any], mime: str, caption: str) -> None:
+        data = await self._fetch(chat_id, media, MAX_IMAGE_BYTES, "a foto")
+        if data is None:
+            return
+        image = {"media_type": mime, "data": base64.b64encode(data).decode()}
+        reply = await self.assistant.handle(
+            chat_id, caption or "(foto sem legenda)", images=(image,))
         await self.waha.send_text(chat_id, reply)
 
     async def _connect(self, chat_id: str, token: str) -> None:
@@ -149,8 +213,12 @@ def build() -> FastAPI:
 
     assistant = Assistant(store, AnthropicLLM(cfg.anthropic_api_key, cfg.model), securo_factory, cfg.timezone)
     waha = Waha(cfg.waha_url, cfg.waha_api_key, cfg.waha_session, http)
+    transcriber = GroqTranscriber(cfg.groq_api_key, cfg.groq_stt_model, http) if cfg.groq_api_key else None
+    if transcriber is None:
+        log.warning("GROQ_API_KEY ausente: áudio desligado")
     return create_app(Service(store=store, assistant=assistant, waha=waha,
-                              securo_factory=securo_factory, hmac_secret=cfg.webhook_hmac_secret),
+                              securo_factory=securo_factory, hmac_secret=cfg.webhook_hmac_secret,
+                              transcriber=transcriber),
                       run_scheduler=True)
 
 

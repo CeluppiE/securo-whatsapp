@@ -25,6 +25,8 @@ services:
       WAHA_DASHBOARD_ENABLED: "false"
       WHATSAPP_HOOK_URL: http://assistente:8080/webhook
       WHATSAPP_HOOK_EVENTS: message
+      WAHA_BASE_URL: http://waha-assistente:3000   # media.url dos eventos
+      WHATSAPP_FILES_LIFETIME: "300"               # mídia recebida some do WAHA em 5 min
       WHATSAPP_HOOK_HMAC_KEY: ${WAHA_WEBHOOK_HMAC_SECRET}
     volumes:
       - waha-sessions:/app/.sessions

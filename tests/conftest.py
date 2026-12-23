@@ -11,6 +11,8 @@ from app.assistant import Assistant
 from app.main import Service
 from app.securo import SecuroClient
 from app.store import Store
+from app.transcricao import TranscriptionError
+from app.waha import MediaError
 
 GOOD_TOKEN = "tok-do-marcelo"
 
@@ -89,16 +91,37 @@ def say(text: str) -> dict[str, Any]:
     return {"text": text, "tool_calls": [], "assistant_content": [{"type": "text", "text": text}]}
 
 
+class FakeTranscriber:
+    def __init__(self, text: str = "gastei 50 no restaurante", fail: bool = False) -> None:
+        self.text, self.fail = text, fail
+        self.calls: list[tuple[int, str]] = []
+
+    async def transcribe(self, audio: bytes, mimetype: str) -> str:
+        self.calls.append((len(audio), mimetype))
+        if self.fail:
+            raise TranscriptionError("fora do ar")
+        return self.text
+
+
 class FakeWaha:
     def __init__(self) -> None:
         self.sent: list[tuple[str, str]] = []
+        self.files: dict[str, bytes] = {}
+
+    async def download_media(self, media_url: str, max_bytes: int) -> bytes:
+        data = self.files.get(media_url)
+        if data is None:
+            raise MediaError("falha de rede ao baixar a mídia")
+        if len(data) > max_bytes:
+            raise MediaError("arquivo grande demais")
+        return data
 
     async def send_text(self, chat_id: str, text: str) -> None:
         self.sent.append((chat_id, text))
 
 
 class Env:
-    def __init__(self, tmp_path, script) -> None:
+    def __init__(self, tmp_path, script, transcriber=None) -> None:
         self.key = Fernet.generate_key().decode()
         self.db_path = str(tmp_path / "t.db")
         self.store = Store(self.db_path, self.key)
@@ -109,7 +132,7 @@ class Env:
         self.assistant = Assistant(self.store, self.llm, self.factory, "America/Sao_Paulo")
         self.waha = FakeWaha()
         self.service = Service(store=self.store, assistant=self.assistant, waha=self.waha,
-                               securo_factory=self.factory, hmac_secret="")
+                               securo_factory=self.factory, hmac_secret="", transcriber=transcriber)
         self._n = 0
 
     async def say(self, chat_id: str, body: str, **extra) -> None:
@@ -123,6 +146,6 @@ class Env:
 
 @pytest.fixture
 def make_env(tmp_path):
-    def _make(script=()):
-        return Env(tmp_path, list(script))
+    def _make(script=(), transcriber=None):
+        return Env(tmp_path, list(script), transcriber)
     return _make

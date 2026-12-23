@@ -51,8 +51,17 @@ def classify_reply(text: str) -> str:
     return "other"
 
 
-def system_prompt(tz: str) -> str:
+def system_prompt(tz: str, *, from_audio: bool = False, has_image: bool = False) -> str:
     now = datetime.now(ZoneInfo(tz))
+    extra = ""
+    if from_audio:
+        extra += ("\nA mensagem veio de um áudio e foi transcrita automaticamente: pode haver erro, "
+                  "principalmente em números e nomes. Se um valor ou dado importante parecer duvidoso, "
+                  "pergunte antes de montar a prévia.")
+    if has_image:
+        extra += ("\nA pessoa enviou uma foto (nota fiscal, cupom, comprovante). Leia valor total, "
+                  "estabelecimento e data e monte a prévia do lançamento. Se algo estiver ilegível ou "
+                  "ambíguo, diga o que não deu para ler e pergunte; nunca invente valores.")
     return (
         "Você é a secretária pessoal do usuário no WhatsApp, cuidando das finanças dele no Securo. "
         "Fale em português do Brasil, curto e direto, sem enrolação.\n"
@@ -70,6 +79,7 @@ def system_prompt(tz: str) -> str:
         "e não precisam de confirmação: depois de criar, diga em uma frase o que foi agendado e para quando. "
         "Use `listar_lembretes` e `cancelar_lembrete` quando pedirem.\n"
         "Se pedirem algo fora de finanças ou lembretes ou que você não consegue fazer, diga isso em uma frase."
+        + extra
     )
 
 
@@ -97,7 +107,9 @@ class Assistant:
         self._securo_factory = securo_factory  # token -> SecuroClient
         self._tz = tz
 
-    async def handle(self, chat_id: str, text: str) -> str:
+    async def handle(self, chat_id: str, text: str, *, images: tuple[dict[str, str], ...] = (),
+                     from_audio: bool = False) -> str:
+        """`images`: [{"media_type", "data" (base64)}] só desta mensagem — nada disso vai para o histórico."""
         token = self._store.get_token(chat_id)
         if token is None:  # defesa extra; o webhook já filtra
             return "Você ainda não está conectado."
@@ -114,7 +126,7 @@ class Assistant:
                     self._store.add_history(chat_id, "assistant", reply)
                     return reply
                 # outra coisa: a prévia antiga é descartada e a mensagem segue o fluxo normal
-            return await self._converse(chat_id, securo, text)
+            return await self._converse(chat_id, securo, text, images, from_audio)
         except SecuroAuthError:
             return ("O Securo recusou seu acesso (o token pode ter expirado). "
                     "Gere um novo no Securo e envie: /conectar SEU_TOKEN")
@@ -138,14 +150,25 @@ class Assistant:
         self._store.add_history(chat_id, "assistant", reply)
         return reply
 
-    async def _converse(self, chat_id: str, securo: SecuroClient, text: str) -> str:
+    async def _converse(self, chat_id: str, securo: SecuroClient, text: str,
+                        images: tuple[dict[str, str], ...] = (), from_audio: bool = False) -> str:
         tools = [*_anthropic_tools(await securo.list_tools()), *lembretes.LOCAL_TOOLS]
         history = self._store.get_history(chat_id)
-        messages: list[dict[str, Any]] = [*history, {"role": "user", "content": text}]
+        if images:
+            blocks: list[dict[str, Any]] = [
+                {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
+                for i in images
+            ]
+            blocks.append({"type": "text", "text": text})
+            current: Any = blocks
+        else:
+            current = text
+        messages: list[dict[str, Any]] = [*history, {"role": "user", "content": current}]
+        system = system_prompt(self._tz, from_audio=from_audio, has_image=bool(images))
         proposals: list[dict[str, Any]] = []
         final_text = ""
         for _ in range(MAX_STEPS):
-            out = await self._llm.respond(system=system_prompt(self._tz), messages=messages, tools=tools)
+            out = await self._llm.respond(system=system, messages=messages, tools=tools)
             final_text = out["text"]
             if not out["tool_calls"]:
                 break
@@ -173,6 +196,6 @@ class Assistant:
         if proposals:
             self._store.set_pending(chat_id, proposals)
         reply = final_text or "Certo."
-        self._store.add_history(chat_id, "user", text)
+        self._store.add_history(chat_id, "user", f"[foto] {text}" if images else text)
         self._store.add_history(chat_id, "assistant", reply)
         return reply

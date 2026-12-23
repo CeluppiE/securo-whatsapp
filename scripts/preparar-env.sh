@@ -15,8 +15,10 @@ WAHA_WEBHOOK_HMAC_SECRET=$(openssl rand -hex 32)
 ENCRYPTION_KEY=$(openssl rand -base64 32 | tr '+/' '-_')
 ASSISTANT_MODEL=claude-haiku-5-5
 ANTHROPIC_API_KEY=
+GROQ_API_KEY=
+GROQ_STT_MODEL=whisper-large-v3-turbo
 DB_PATH=/data/assistente.db
 TIMEZONE=America/Sao_Paulo
 ENV
 chmod 600 .env
-echo ".env criado. Falta preencher ANTHROPIC_API_KEY (nano .env)."
+echo ".env criado. Falta preencher ANTHROPIC_API_KEY e, para áudio, GROQ_API_KEY (nano .env)."

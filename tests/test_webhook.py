@@ -25,11 +25,11 @@ async def test_ignora_proprias_grupos_e_duplicadas(make_env):
     assert len(env.waha.sent) == 1
 
 
-async def test_midia_sem_texto_responde_so_texto(make_env):
+async def test_tipo_de_midia_nao_suportado(make_env):
     env = make_env([])
     await env.say(MARCELO, f"/conectar {GOOD_TOKEN}")
-    await env.say(MARCELO, "", hasMedia=True)
-    assert "só entendo texto" in env.last_reply()
+    await env.say(MARCELO, "", hasMedia=True, media={"mimetype": "video/mp4", "url": "http://x/api/files/a.mp4"})
+    assert "texto, áudio e foto" in env.last_reply()
 
 
 async def test_limite_por_minuto(make_env):
