@@ -28,5 +28,10 @@ WhatsApp ─ WAHA ─► este serviço ─► Securo (MCP, rede interna)
 python -m venv .venv && . .venv/bin/activate && pip install -e '.[dev]' && pytest
 ```
 
+## Lembretes
+"Me lembra amanhã às 9h da reunião" → o serviço agenda e envia a mensagem no horário, pelo mesmo
+chat. Ficam no SQLite do próprio serviço (o Securo não é tocado). Se o WAHA estiver fora na hora,
+tenta de novo a cada 20 s; passadas 24 h sem conseguir, descarta em vez de mandar lembrete velho.
+
 ## Limites desta versão
-Só texto; só finanças (lançar e consultar); sem lembretes nem agenda ainda.
+Só texto; finanças (lançar e consultar) e lembretes; sem agenda do Google ainda.
