@@ -12,7 +12,9 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Header, Request, Response
 
-from . import config
+from contextlib import asynccontextmanager
+
+from . import config, lembretes
 from .assistant import Assistant
 from .llm import AnthropicLLM
 from .securo import SecuroAuthError, SecuroClient, SecuroError
@@ -95,8 +97,17 @@ class Service:
         )
 
 
-def create_app(service: Service) -> FastAPI:
-    app = FastAPI(title="securo-whatsapp")
+def create_app(service: Service, *, run_scheduler: bool = False) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        task = asyncio.create_task(lembretes.scheduler_loop(service.store, service.waha)) if run_scheduler else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+
+    app = FastAPI(title="securo-whatsapp", lifespan=lifespan)
     tasks: set[asyncio.Task] = set()
 
     @app.get("/health")
@@ -139,7 +150,8 @@ def build() -> FastAPI:
     assistant = Assistant(store, AnthropicLLM(cfg.anthropic_api_key, cfg.model), securo_factory, cfg.timezone)
     waha = Waha(cfg.waha_url, cfg.waha_api_key, cfg.waha_session, http)
     return create_app(Service(store=store, assistant=assistant, waha=waha,
-                              securo_factory=securo_factory, hmac_secret=cfg.webhook_hmac_secret))
+                              securo_factory=securo_factory, hmac_secret=cfg.webhook_hmac_secret),
+                      run_scheduler=True)
 
 
 def app_factory() -> FastAPI:  # uvicorn --factory app.main:app_factory

@@ -36,6 +36,14 @@ create table if not exists pending (
     calls text not null,
     created_at integer not null
 );
+create table if not exists reminders (
+    id integer primary key autoincrement,
+    chat_id text not null,
+    text text not null,
+    due_at integer not null,
+    sent_at integer
+);
+create index if not exists reminders_due on reminders(sent_at, due_at);
 create table if not exists seen (
     message_id text primary key,
     created_at integer not null
@@ -76,7 +84,7 @@ class Store:
 
     def remove_user(self, chat_id: str) -> None:
         with self._lock:
-            for table in ("users", "history", "pending"):
+            for table in ("users", "history", "pending", "reminders"):
                 self._db.execute(f"delete from {table} where chat_id=?", (chat_id,))
             self._db.commit()
 
@@ -134,3 +142,51 @@ class Store:
                 return True
             except sqlite3.IntegrityError:
                 return False
+
+    # -- lembretes ------------------------------------------------------------
+    def add_reminder(self, chat_id: str, text: str, due_at: int) -> int:
+        with self._lock:
+            cur = self._db.execute(
+                "insert into reminders(chat_id, text, due_at) values (?,?,?)", (chat_id, text, due_at)
+            )
+            self._db.commit()
+            return int(cur.lastrowid)
+
+    def list_reminders(self, chat_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "select id, text, due_at from reminders where chat_id=? and sent_at is null order by due_at",
+                (chat_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def cancel_reminder(self, chat_id: str, reminder_id: int) -> bool:
+        with self._lock:
+            cur = self._db.execute(
+                "delete from reminders where id=? and chat_id=? and sent_at is null", (reminder_id, chat_id)
+            )
+            self._db.commit()
+            return cur.rowcount > 0
+
+    def due_reminders(self, now: int, max_late: int) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._db.execute(
+                "select id, chat_id, text, due_at from reminders "
+                "where sent_at is null and due_at <= ? and due_at > ? order by due_at",
+                (now, now - max_late),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def mark_reminder_sent(self, reminder_id: int) -> None:
+        with self._lock:
+            self._db.execute("update reminders set sent_at=? where id=?", (int(time.time()), reminder_id))
+            self._db.commit()
+
+    def drop_stale_reminders(self, now: int, max_late: int) -> None:
+        with self._lock:
+            self._db.execute(
+                "delete from reminders where (sent_at is not null and sent_at < ?) "
+                "or (sent_at is null and due_at <= ?)",
+                (now - 7 * 86400, now - max_late),
+            )
+            self._db.commit()

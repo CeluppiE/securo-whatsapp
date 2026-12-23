@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import lembretes
 from .llm import LLM
 from .securo import SecuroAuthError, SecuroClient, SecuroError
 from .store import Store
@@ -64,7 +65,11 @@ def system_prompt(tz: str) -> str:
         "(valor, descrição, conta, categoria, data) e termine perguntando se confirma. Não diga que registrou: "
         "o registro só acontece depois que a pessoa responder 'sim'.\n"
         "Para consultas (saldo, últimos gastos), use as ferramentas de leitura e responda com os números.\n"
-        "Se pedirem algo fora de finanças ou que você não consegue fazer, diga isso em uma frase."
+        "Para lembretes ('me lembra às 9h de ...'), use `criar_lembrete` com a data e hora ISO 8601 no fuso "
+        "acima ('amanhã de manhã' sem hora exata: pergunte a hora). Lembretes são enviados por aqui, no horário, "
+        "e não precisam de confirmação: depois de criar, diga em uma frase o que foi agendado e para quando. "
+        "Use `listar_lembretes` e `cancelar_lembrete` quando pedirem.\n"
+        "Se pedirem algo fora de finanças ou lembretes ou que você não consegue fazer, diga isso em uma frase."
     )
 
 
@@ -134,7 +139,7 @@ class Assistant:
         return reply
 
     async def _converse(self, chat_id: str, securo: SecuroClient, text: str) -> str:
-        tools = _anthropic_tools(await securo.list_tools())
+        tools = [*_anthropic_tools(await securo.list_tools()), *lembretes.LOCAL_TOOLS]
         history = self._store.get_history(chat_id)
         messages: list[dict[str, Any]] = [*history, {"role": "user", "content": text}]
         proposals: list[dict[str, Any]] = []
@@ -148,7 +153,10 @@ class Assistant:
             results = []
             for call in out["tool_calls"]:
                 name, args = call["name"], {k: v for k, v in call["input"].items() if k != "apply"}
-                if name not in ALLOWED_TOOLS:
+                if name in lembretes.LOCAL_TOOL_NAMES:
+                    result, is_error = lembretes.run_local_tool(self._store, chat_id, self._tz, name, args)
+                    content = _preview_text(result)
+                elif name not in ALLOWED_TOOLS:
                     content, is_error = f"ferramenta não permitida: {name}", True
                 else:
                     result, is_error = await securo.call(name, args)
