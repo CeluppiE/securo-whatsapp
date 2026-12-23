@@ -21,7 +21,7 @@ WhatsApp ─ WAHA ─► este serviço ─► Securo (MCP, rede interna)
 ```bash
 cd /root && git clone https://github.com/CeluppiE/securo-whatsapp && cd securo-whatsapp
 ./scripts/preparar-env.sh        # gera todas as chaves; falta só ANTHROPIC_API_KEY
-nano .env                         # preencha ANTHROPIC_API_KEY
+nano .env                         # preencha ANTHROPIC_API_KEY (e GROQ_API_KEY, se quiser áudio)
 docker compose up -d --build      # sobe o assistente + um WAHA só dele, na rede securo_default
 docker compose exec assistente python -m app.cli status
 docker compose exec assistente python -m app.cli parear 5545999999999   # número do CHIP; devolve um código
@@ -41,5 +41,13 @@ python -m venv .venv && . .venv/bin/activate && pip install -e '.[dev]' && pytes
 chat. Ficam no SQLite do próprio serviço (o Securo não é tocado). Se o WAHA estiver fora na hora,
 tenta de novo a cada 20 s; passadas 24 h sem conseguir, descarta em vez de mandar lembrete velho.
 
+## Áudio e foto
+- **Áudio:** transcrito pelo Groq (Whisper, `GROQ_API_KEY`; sem a chave o áudio fica desligado e o
+  bot pede para escrever). O bot sempre devolve `🎙️ Entendi: “…”` antes de responder, e a prévia
+  + "sim" continuam valendo. Limite de 3 MB por áudio. O áudio sai da VPS rumo ao Groq.
+- **Foto** (nota, cupom, comprovante): o próprio modelo lê. Limite de 5 MB. A imagem não é guardada
+  no histórico do serviço, e o WAHA apaga a mídia recebida em 5 min (`WHATSAPP_FILES_LIFETIME`).
+- O serviço só baixa de `/api/files/` do WAHA configurado; o host nunca vem do evento.
+
 ## Limites desta versão
-Só texto; finanças (lançar e consultar) e lembretes; sem agenda do Google ainda.
+Texto, áudio e foto; finanças (lançar e consultar) e lembretes; sem agenda do Google ainda.
