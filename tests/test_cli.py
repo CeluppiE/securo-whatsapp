@@ -38,3 +38,14 @@ def test_status():
     ok = client(lambda r: httpx.Response(200, json={"status": "SCAN_QR_CODE"}))
     assert cli.status(cfg(), ok) == "sessão assistente: SCAN_QR_CODE"
     assert "ainda não existe" in cli.status(cfg(), client(lambda r: httpx.Response(404)))
+
+
+def test_main_amigavel_quando_waha_ainda_nao_subiu(monkeypatch, capsys):
+    monkeypatch.setattr(cli.config, "load", cfg)
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("recusada")
+
+    monkeypatch.setattr(httpx.Client, "get", boom)
+    assert cli.main(["status"]) == 1
+    assert "ainda não está respondendo" in capsys.readouterr().out

@@ -41,13 +41,21 @@ def parear(cfg: config.Settings, http: httpx.Client, numero: str) -> str:
 def main(argv: list[str]) -> int:
     cfg = config.load()
     with httpx.Client() as http:
-        if argv[:1] == ["status"]:
-            print(status(cfg, http))
-        elif argv[:1] == ["parear"] and len(argv) == 2:
-            print("Código (digite no WhatsApp do chip): " + parear(cfg, http, argv[1]))
-        else:
-            print(__doc__)
-            return 2
+        try:
+            if argv[:1] == ["status"]:
+                print(status(cfg, http))
+            elif argv[:1] == ["parear"] and len(argv) == 2:
+                print("Código (digite no WhatsApp do chip): " + parear(cfg, http, argv[1]))
+            else:
+                print(__doc__)
+                return 2
+        except httpx.ConnectError:
+            print("O WAHA ainda não está respondendo. Se acabou de subir, espere ~30 s e tente de novo; "
+                  "se persistir: docker compose logs --tail 30 waha-assistente")
+            return 1
+        except httpx.HTTPStatusError as exc:
+            print(f"O WAHA recusou o pedido (HTTP {exc.response.status_code}): {exc.response.text[:200]}")
+            return 1
     return 0
 
 
