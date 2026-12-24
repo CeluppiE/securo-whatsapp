@@ -102,12 +102,18 @@ class Store:
             )
             self._db.commit()
 
-    def get_history(self, chat_id: str) -> list[dict[str, str]]:
+    def get_history(self, chat_id: str, max_age_seconds: int | None = None) -> list[dict[str, str]]:
+        """Mensagens em ordem. Com `max_age_seconds`, só as recentes: conversa de ontem não volta."""
+        since = int(time.time()) - max_age_seconds if max_age_seconds else 0
         with self._lock:
             rows = self._db.execute(
-                "select role, content from history where chat_id=? order by id", (chat_id,)
+                "select role, content from history where chat_id=? and created_at>=? order by id",
+                (chat_id, since),
             ).fetchall()
-        return [{"role": r["role"], "content": r["content"]} for r in rows]
+        out = [{"role": r["role"], "content": r["content"]} for r in rows]
+        while out and out[0]["role"] != "user":  # a API exige começar por "user"
+            out.pop(0)
+        return out
 
     # -- confirmação pendente -------------------------------------------------
     def set_pending(self, chat_id: str, calls: list[dict[str, Any]]) -> None:

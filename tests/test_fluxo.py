@@ -146,3 +146,16 @@ async def test_desconectar_apaga_tudo(make_env):
     await env.say(MARCELO, "/desconectar")
     assert env.store.get_token(MARCELO) is None
     assert env.store.get_history(MARCELO) == []
+
+
+async def test_conversa_de_ontem_nao_volta_ao_modelo(make_env):
+    env = make_env([say("Pronto."), say("Oi!")])
+    await env.say(MARCELO, f"/conectar {GOOD_TOKEN}")
+    await env.say(MARCELO, "oi")
+    # envelhece o que já está no histórico para 20 h atrás
+    env.store._db.execute("update history set created_at = created_at - ?", (20 * 3600,))
+    env.store._db.commit()
+    await env.say(MARCELO, "e agora?")
+    msgs = env.llm.requests[-1]["messages"]
+    assert msgs == [{"role": "user", "content": "e agora?"}]
+    assert "Nunca revise" in env.llm.requests[-1]["system"]

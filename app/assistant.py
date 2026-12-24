@@ -30,6 +30,9 @@ ALLOWED_TOOLS = (
     "propose_create_transaction",
 )
 MAX_STEPS = 6
+# Só a conversa recente volta ao modelo. Sem isso, o "hoje (23/12)" de ontem fazia o modelo
+# achar que errou e "corrigir" mensagens antigas sem ninguém pedir.
+HISTORY_MAX_AGE_SECONDS = 6 * 3600
 
 _YES = {"sim", "s", "confirmo", "confirma", "confirmar", "ok", "pode", "pode sim", "isso", "isso mesmo",
         "claro", "manda", "registra", "registrar", "positivo", "yes", "y", "beleza", "bora"}
@@ -78,7 +81,10 @@ def system_prompt(tz: str, *, from_audio: bool = False, has_image: bool = False)
         "acima ('amanhã de manhã' sem hora exata: pergunte a hora). Lembretes são enviados por aqui, no horário, "
         "e não precisam de confirmação: depois de criar, diga em uma frase o que foi agendado e para quando. "
         "Use `listar_lembretes` e `cancelar_lembrete` quando pedirem.\n"
-        "Se pedirem algo fora de finanças ou lembretes ou que você não consegue fazer, diga isso em uma frase."
+        "Se pedirem algo fora de finanças ou lembretes ou que você não consegue fazer, diga isso em uma frase.\n"
+        "Responda só ao que a pessoa pediu agora. Mensagens anteriores da conversa são só contexto: datas como "
+        "'hoje' e 'amanhã' ditas nelas valiam no dia em que foram ditas. Nunca revise, comente nem corrija "
+        "mensagens antigas por conta própria, e não proponha refazer lançamentos ou lembretes que ninguém pediu."
         + extra
     )
 
@@ -153,7 +159,7 @@ class Assistant:
     async def _converse(self, chat_id: str, securo: SecuroClient, text: str,
                         images: tuple[dict[str, str], ...] = (), from_audio: bool = False) -> str:
         tools = [*_anthropic_tools(await securo.list_tools()), *lembretes.LOCAL_TOOLS]
-        history = self._store.get_history(chat_id)
+        history = self._store.get_history(chat_id, HISTORY_MAX_AGE_SECONDS)
         if images:
             blocks: list[dict[str, Any]] = [
                 {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
